@@ -1,28 +1,73 @@
+require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+const connectDB = require('./config/db');
+
+// ── Import Routes ──
+const authRoutes = require('./routes/auth');
+const journalRoutes = require('./routes/journals');
+const userRoutes = require('./routes/users');
+
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-app.use(cors());
-app.use(express.json());
+// ── Connect to MongoDB ──
+connectDB();
 
-// Mock Journals API
-app.get('/api/journals', (req, res) => {
-  const mockJournals = [
-    {
-        id: 1,
-        title: "Chasing the Dragon's Breath in Sapa",
-        location: "Vietnam",
-        budget: "$$",
-        image: "https://lh3.googleusercontent.com/aida-public/AB6AXuCqZNvS0nXlHMrgtzy9DC_S0fZQTp0N9T2y_PUisc84M9NCYotOFDpqnH_X1crykq7LVi9-HQYgmaC_LopOQXBASRrgpNwqxc7coNr-S496wbfvnn23ed-BrNJSppM26HeNW1_4HWwHWkliANVxPBMgqzKXkR8hIg1CwJv1HbIekHG6Vxp0GaGYaxPLr8W7C205dUEf3R0Ly4561Dbee7-PbkGZ47NOFQ1loIK3otCYhB2u-1RzOneWHExKZaFNBTQtNmxMAJAEJCc",
-        summary: "The morning fog here doesn't just sit; it breathes. Navigating the terraced rice fields feels like walking through a living, breathing watercolor painting...",
-        rotate: "left"
-    },
-    // ... more would go here in a real app
-  ];
-  res.json(mockJournals);
+// ── Middleware ──
+app.use(cors({
+  origin: ['http://localhost:5173', 'http://localhost:3000'],
+  credentials: true,
+}));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// ── API Routes ──
+app.use('/api/auth', authRoutes);
+app.use('/api/journals', journalRoutes);
+app.use('/api/users', userRoutes);
+
+// ── Health Check ──
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+// ── 404 Handler ──
+app.use((req, res) => {
+  res.status(404).json({ message: `Route ${req.originalUrl} not found.` });
+});
+
+// ── Global Error Handler ──
+app.use((err, req, res, next) => {
+  console.error('Unhandled error:', err);
+
+  // Multer file size error
+  if (err.code === 'LIMIT_FILE_SIZE') {
+    return res.status(400).json({ message: 'File too large. Maximum size is 5MB.' });
+  }
+
+  // Multer unexpected field
+  if (err.code === 'LIMIT_UNEXPECTED_FILE') {
+    return res.status(400).json({ message: 'Too many files uploaded.' });
+  }
+
+  // Mongoose validation error
+  if (err.name === 'ValidationError') {
+    const messages = Object.values(err.errors).map(e => e.message);
+    return res.status(400).json({ message: messages.join(', ') });
+  }
+
+  // Mongoose duplicate key error
+  if (err.code === 11000) {
+    const field = Object.keys(err.keyValue)[0];
+    return res.status(400).json({ message: `Duplicate value for ${field}.` });
+  }
+
+  res.status(500).json({ message: 'Internal server error.' });
+});
+
+// ── Start Server ──
 app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+  console.log(`\n  🚀  VibeCheck API running on http://localhost:${PORT}`);
+  console.log(`  📡  Health check: http://localhost:${PORT}/api/health\n`);
 });
